@@ -1,0 +1,57 @@
+name: Weekly TJ charts
+on:
+  push:
+    branches: [main]
+    paths-ignore: [chart.tsv, README.md]
+  schedule:
+    - cron: '7 21 * * 0'   # Monday 06:07 KST
+    - cron: '37 0 * * 1'   # Monday 09:37 KST if the first run missed the update
+  workflow_dispatch:
+
+concurrency:
+  group: tj-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test chart.test.mjs
+      - id: collect
+        run: |
+          node publish.mjs --weekly
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && cmp -s chart.tsv _site/chart.tsv; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.collect.outputs.current != 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - if: steps.collect.outputs.current != 'true'
+        id: deploy
+        uses: actions/deploy-pages@v5
+      - name: Record the latest successful chart
+        if: steps.deploy.outcome == 'success'
+        run: |
+          cp _site/chart.tsv chart.tsv
+          git add -- chart.tsv
+          if ! git diff --cached --quiet -- chart.tsv; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Update TJ TOP 100' -- chart.tsv
+            git push origin HEAD:main
+          fi

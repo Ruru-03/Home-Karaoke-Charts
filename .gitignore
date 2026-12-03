@@ -1,0 +1,4 @@
+_site/
+*.json
+*.tmp
+preview.tsv
